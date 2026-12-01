@@ -95,7 +95,7 @@ async function render(){
   let stats={total:0,out:0,low:0,verify:0,pending:0};
   try{ stats=await api('/api/stats'); }catch(e){ showMsg(e.message,true); }
   $('tiles').innerHTML=[['Item types',stats.total],['Out of stock',stats.out],['Low stock',stats.low],['Verify quantity',stats.verify],['Pending requests',stats.pending]].map(([a,b])=>`<div class="tile">${a}<strong>${b}</strong></div>`).join('');
-  $('guideBanner').innerHTML='<b>Guide — prothom e ei 3 ta korun:</b> 1) 6 ta VERIFY item gune thik korun (Stock → Edit). 2) Low stock 278 ta Receive korun. 3) Prottek din kaj sesh e Backup export korun. <b>Login chara kono change hobe na; History te ke ki korlo nam soho thakbe.</b>';
+  $('guideBanner').innerHTML='';
   let v='';
   if(tab==='Guide'){
     v=`<section><h2>Step-by-step — company te use shuru korar age</h2><ol>
