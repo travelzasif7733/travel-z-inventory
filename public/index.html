@@ -1,0 +1,235 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Travel Z | Inventory</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f1f5f9;color:#172b3b;font:15px system-ui}
+header{background:#103c49;color:#fff;padding:20px 5%}header h1{margin:0;font-size:24px}
+header p{margin:5px 0;color:#b9dce0}main{max-width:1250px;margin:auto;padding:20px}
+nav{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px}
+button{background:#087e83;color:#fff;border:0;border-radius:7px;padding:10px 14px;cursor:pointer}
+button.secondary{background:#e1e9ee;color:#183b49}button.danger{background:#a52b35}
+button:disabled{opacity:.5;cursor:not-allowed}
+section,.tile{background:#fff;border:1px solid #dce5ea;border-radius:12px;padding:18px;margin-bottom:16px}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}
+.tile strong{display:block;font-size:28px;margin-top:8px}
+h2{margin-top:0;font-size:19px}form{display:flex;flex-wrap:wrap;gap:12px;align-items:end}
+label{display:grid;gap:5px;flex:1;min-width:145px}
+input,select{padding:10px;border:1px solid #bdcbd3;border-radius:6px;background:#fff;width:100%}
+table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:10px 8px;border-bottom:1px solid #e5edf1}
+th{background:#f5f8fa;font-size:13px}.scroll{overflow:auto}
+.red{color:#b42332;font-weight:700}.amber{color:#946000;font-weight:700}.green{color:#08764c}
+small{color:#526675}.hidden{display:none}#msg{color:#08764c;min-height:22px}
+#msg.err{color:#b42332}.login{max-width:480px;margin:60px auto;background:#fff;border:1px solid #dce5ea;border-radius:12px;padding:24px}
+.login h2{margin-top:0}.banner{background:#fff3cd;border:1px solid #ffe08a;border-radius:8px;padding:10px 14px;margin-bottom:16px}
+footer{padding:15px;color:#526675;text-align:center}
+.who{float:right;font-size:14px}
+</style></head>
+<body>
+<header><h1>TRAVEL Z / Office Inventory V3.1 <span class="who" id="who"></span></h1>
+<p>Individual inventory • Internal transfer • Requisition — shared server version</p></header>
+<main>
+<div id="loginView" class="login hidden">
+  <h2>Admin Login</h2>
+  <p><small>Sudhu 3 jon admin login korte parbe. Prothom bar <b>Set password &amp; login</b> diye nijer password nije set korun (minimum 6 character).</small></p>
+  <label style="display:block;margin-bottom:12px">Email<select id="loginEmail"></select></label>
+  <label style="display:block;margin-bottom:12px">Password<input id="loginPass" type="password" autocomplete="current-password"></label>
+  <div id="loginMsg" style="color:#b42332;min-height:20px"></div>
+  <button id="btnLogin" style="width:100%;margin-bottom:8px">Login</button>
+  <button id="btnSetPass" class="secondary" style="width:100%">Set password &amp; login (prothom bar)</button>
+  <p><small>Admin: travelz.asif@gmail.com (Owner), travelz.zahid@gmail.com (Manager), travelz.acc@gmail.com (Staff)</small></p>
+</div>
+<div id="appView" class="hidden">
+  <div class="banner" id="guideBanner"></div>
+  <nav id="nav"></nav>
+  <div id="msg" role="status"></div>
+  <div class="tiles" id="tiles"></div>
+  <div id="view"></div>
+</div>
+</main>
+<footer>Travel Z Inventory — server version • Data server-e save hoy, shob device-e eki data</footer>
+<script>
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let token=localStorage.getItem('tz_token')||'', me=null, tab='Guide', filter='', category='All', owner='';
+let cats=["Store Room","Office","Kitchen Room","Toilet Items","Anam","Eyasin","Mehedi Hassan","Mr Asif","Mr Soyed Mir","Mr Zahid","Ms. Mona","Nasir","Sabiha","Sajib Sha","Saruar Alam","Tareq Abdullah"];
+async function api(path,opts={}){
+  const r=await fetch(path,{...opts,headers:{'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{}),...(opts.headers||{})}});
+  const d=await r.json().catch(()=>({}));
+  if(!r.ok) throw new Error(d.error||('HTTP '+r.status));
+  return d;
+}
+function showMsg(m,err){const e=$('msg');e.textContent=m;e.className=err?'err':'';}
+async function loadStatus(){
+  const d=await api('/api/auth/status');
+  $('loginEmail').innerHTML=d.admins.filter(a=>a.active).map(a=>`<option value="${esc(a.email)}">${esc(a.email)} — ${esc(a.name)} (${esc(a.role)})${a.hasPassword?'':' — password set hoyni'}</option>`).join('');
+}
+async function boot(){
+  try{ const d=await api('/api/auth/me'); me=d.admin; showApp(); }
+  catch{ $('loginView').classList.remove('hidden'); loadStatus(); }
+}
+function showApp(){
+  $('loginView').classList.add('hidden'); $('appView').classList.remove('hidden');
+  $('who').textContent=me.name+' ('+me.role+') ';
+  const lg=document.createElement('button'); lg.textContent='Logout'; lg.className='secondary'; lg.style.cssText='margin-left:10px;padding:4px 10px';
+  lg.onclick=async()=>{try{await api('/api/auth/logout',{method:'POST'});}catch(e){} token=''; localStorage.removeItem('tz_token'); location.reload();};
+  $('who').appendChild(lg);
+  render();
+}
+$('btnLogin').onclick=async()=>{
+  try{ const d=await api('/api/auth/login',{method:'POST',body:JSON.stringify({email:$('loginEmail').value,password:$('loginPass').value})});
+    token=d.token; localStorage.setItem('tz_token',token); me=d.admin; showApp(); }
+  catch(e){ $('loginMsg').textContent=e.message; }
+};
+$('btnSetPass').onclick=async()=>{
+  try{ const d=await api('/api/auth/set-password',{method:'POST',body:JSON.stringify({email:$('loginEmail').value,password:$('loginPass').value})});
+    token=d.token; localStorage.setItem('tz_token',token); me=d.admin; showApp(); }
+  catch(e){ $('loginMsg').textContent=e.message; }
+};
+function table(h,rows){return `<div class="scroll"><table><thead><tr>${h.map(x=>`<th>${x}</th>`).join('')}</tr></thead><tbody>${rows.join('')||'<tr><td colspan="20">No records</td></tr>'}</tbody></table></div>`;}
+const row=a=>'<tr>'+a.map(x=>`<td>${x}</td>`).join('')+'</tr>';
+const opts=a=>a.map(x=>`<option>${esc(x)}</option>`).join('');
+async function render(){
+  const tabs=['Guide','Stock','Individual Inventory','Transfer Item','Receive / Issue','Requisitions','History','Backup','Admin Team'];
+  $('nav').innerHTML=tabs.map(t=>`<button class="${tab===t?'':'secondary'}" onclick="window.__tab('${t}')">${t}</button>`).join('');
+  window.__tab=t=>{tab=t;render();};
+  let stats={total:0,out:0,low:0,verify:0,pending:0};
+  try{ stats=await api('/api/stats'); }catch(e){ showMsg(e.message,true); }
+  $('tiles').innerHTML=[['Item types',stats.total],['Out of stock',stats.out],['Low stock',stats.low],['Verify quantity',stats.verify],['Pending requests',stats.pending]].map(([a,b])=>`<div class="tile">${a}<strong>${b}</strong></div>`).join('');
+  $('guideBanner').innerHTML='<b>Guide — prothom e ei 3 ta korun:</b> 1) 6 ta VERIFY item gune thik korun (Stock → Edit). 2) Low stock 278 ta Receive korun. 3) Prottek din kaj sesh e Backup export korun. <b>Login chara kono change hobe na; History te ke ki korlo nam soho thakbe.</b>';
+  let v='';
+  if(tab==='Guide'){
+    v=`<section><h2>Step-by-step — company te use shuru korar age</h2><ol>
+    <li><b>Verify (6 ta):</b> Stock tab e VERIFY lekha item gulo gune, Edit → Verify actual quantity diye ashol qty boshan.</li>
+    <li><b>Low stock (278 ta):</b> Receive / Issue → Receive diye stock baran, na hole kaj atkabe.</li>
+    <li><b>Admin password:</b> 3 jon prothom bar Set password diye nijer password set korben. Password kauke bolben na, chat-e pathaben na.</li>
+    <li><b>Role:</b> Owner (Asif) sob pare — delete, Restore, admin change, password reset. Manager (Zahid) requisition Approve/Reject pare. Staff (Acc) daily Receive/Issue/Transfer kore.</li>
+    <li><b>Backup:</b> Soptahe ekbar Backup tab theke Export backup (JSON) download kore rakhen. Restore sudhu Owner korbe.</li>
+    <li><b>Purono HTML file:</b> Ekhon theke purono file-e entry diben na — eitai main software.</li></ol>
+    <p><small>Login: travelz.asif@gmail.com (Owner) • travelz.zahid@gmail.com (Manager) • travelz.acc@gmail.com (Staff)</small></p></section>`;
+  }
+  if(tab==='Stock'){
+    v=`<section><h2>Add inventory item</h2><form onsubmit="return window.__add(event)"><label>Category<select name="cat">${opts(cats)}</select></label>
+    <label>Item name<input name="name" required></label><label>Unit<input name="unit" value="pcs"></label>
+    <label>Qty<input name="qty" type="number" min="0" value="0"></label><label>Min stock<input name="min" type="number" min="0" value="2"></label>
+    <button>Add item</button></form></section>
+    <section><h2>Stock register</h2><form><label>Search<input id="q" value="${esc(filter)}"></label>
+    <label>Category<select id="catF">${['All',...cats].map(c=>`<option ${c===category?'selected':''}>${c}</option>`).join('')}</select></label></form>
+    <div id="stockrows"></div></section>`;
+  }
+  if(tab==='Individual Inventory'){
+    v=`<section><h2>Section &amp; employee inventory</h2><label>Select section or person<select id="ownerSel">${cats.map(c=>`<option ${c===(owner||cats[0])?'selected':''}>${esc(c)}</option>`).join('')}</select></label><div id="ownerrows"></div></section>`;
+  }
+  if(tab==='Transfer Item'){
+    v=`<section><h2>Transfer Item</h2><form onsubmit="return window.__transfer(event)">
+    <label>Transfer from<select name="from" id="trFrom">${opts(cats)}</select></label>
+    <label>Item<select name="fromId" id="trItem"></select></label>
+    <label>Transfer to<select name="to" id="trTo"></select></label>
+    <label>Qty<input name="qty" type="number" min="1" required></label>
+    <label>Note<input name="note"></label><button>Transfer</button></form>
+    <p id="trPrev"><small>Destination-e same item na thakle notun kore toiri hobe. Unit conversion hoy na.</small></p></section>`;
+  }
+  if(tab==='Receive / Issue'){
+    v=`<section><h2>Stock transaction</h2><form onsubmit="return window.__move(event)">
+    <label>Action<select name="type"><option>Receive</option><option>Issue</option><option>Return</option></select></label>
+    <label>Item<select name="id" id="mvItem"></select></label>
+    <label>Qty<input name="qty" type="number" min="1" required></label>
+    <label>Person<input name="person"></label><label>Note<input name="note" placeholder="Supplier / employee / reference"></label>
+    <button>Save transaction</button></form><small>External adjustments only. Employee holdings-er jonno Transfer use korun.</small></section>`;
+  }
+  if(tab==='Requisitions'){
+    v=`<section><h2>New employee requisition</h2><form onsubmit="return window.__req(event)">
+    <label>Recipient<select name="person">${opts(cats)}</select></label>
+    <label>Item<select name="id" id="rqItem"></select></label>
+    <label>Qty<input name="qty" type="number" min="1" required></label><button>Submit request</button></form></section>
+    <section><h2>Request register</h2><div id="reqrows"></div></section>`;
+  }
+  if(tab==='History'){
+    v=`<section><h2>Transaction history</h2><button onclick="window.__csv()">Export CSV</button><div id="histrows"></div></section>`;
+  }
+  if(tab==='Backup'){
+    v=`<section><h2>Backup &amp; restore</h2><p>Browser/computer change korar age export korun. Restore sudhu Owner korte parbe — sob record replace hoye jabe.</p>
+    <button onclick="window.__backup()">Export backup (JSON)</button> <button onclick="window.__csv()">Export transactions CSV</button>
+    <p style="margin-top:12px">Restore: <input type="file" accept=".json" id="restoreFile"></p></section>`;
+  }
+  if(tab==='Admin Team'){
+    v=`<section><h2>Admin Team</h2><div id="adminrows"></div></section>
+    <section><h2>Change my password</h2><form onsubmit="return window.__chpass(event)">
+    <label>Old password<input name="old" type="password" required></label>
+    <label>New password<input name="nw" type="password" required></label><button>Change password</button></form></section>
+    ${me.role==='Owner'?`<section><h2>Add admin (Owner only)</h2><form onsubmit="return window.__addadmin(event)">
+    <label>Email<input name="email" type="email" required></label><label>Name<input name="name" required></label>
+    <label>Role<select name="role"><option>Owner</option><option>Manager</option><option>Staff</option></select></label><button>Add admin</button></form>
+    <p><small>Notun admin prothom bar Set password diye nijer password set korbe.</small></p></section>`:''}`;
+  }
+  $('view').innerHTML=v;
+  if(tab==='Stock'){ const q=$('q'); q.oninput=()=>{filter=q.value;stockRows();}; $('catF').onchange=e=>{category=e.target.value;stockRows();}; stockRows(); }
+  if(tab==='Individual Inventory'){ owner=owner||cats[0]; $('ownerSel').onchange=e=>{owner=e.target.value;ownerRows();}; ownerRows(); }
+  if(tab==='Transfer Item'){ fillItems('trItem'); $('trFrom').onchange=()=>fillItems('trItem',$('trFrom').value); $('trTo').innerHTML=opts(cats.filter(c=>c!==$('trFrom').value)); }
+  if(tab==='Receive / Issue'){ fillItems('mvItem'); }
+  if(tab==='Requisitions'){ fillItems('rqItem'); reqRows(); }
+  if(tab==='History'){ histRows(); }
+  if(tab==='Admin Team'){ adminRows(); }
+  const rf=$('restoreFile'); if(rf) rf.onchange=async e=>{ const f=e.target.files[0]; if(!f) return;
+    try{ const d=JSON.parse(await f.text()); await api('/api/restore',{method:'POST',body:JSON.stringify(d)}); showMsg('Backup restored'); }
+    catch(err){ showMsg(err.message,true); } };
+}
+async function getItems(){ const d=await api('/api/items'); return d.items; }
+async function fillItems(id,cat){
+  const items=await getItems();
+  const list=cat?items.filter(x=>x.cat===cat&&x.qty>0):items;
+  $(id).innerHTML=list.map(x=>`<option value="${esc(x.id)}">${esc(x.cat)} / ${esc(x.name)} (${x.qty??'VERIFY'} ${esc(x.unit)})</option>`).join('');
+}
+async function stockRows(){
+  const d=await api('/api/items?category='+encodeURIComponent(category)+'&search='+encodeURIComponent(filter));
+  let n={};
+  $('stockrows').innerHTML=table(['SL','Location','Item ID','Item','Stock','Minimum','Status','Remarks','Action'],
+    d.items.map(x=>row([String(n[x.cat]=(n[x.cat]||0)+1).padStart(2,'0'),esc(x.cat),esc(x.id),esc(x.name),
+    `${x.qty??'VERIFY'} ${esc(x.unit)}`,x.min_qty,
+    x.qty===null?'<span class="amber">VERIFY</span>':x.qty===0?'<span class="red">OUT OF STOCK</span>':x.qty<=x.min_qty?'<span class="amber">LOW STOCK</span>':'<span class="green">AVAILABLE</span>',
+    esc(x.remarks),`<button class="secondary" onclick="window.__edit('${x.id}')">Edit</button> ${me.role==='Owner'?`<button class="danger" onclick="window.__del('${x.id}')">Remove</button>`:''}`])));
+}
+async function ownerRows(){
+  const d=await api('/api/items?category='+encodeURIComponent(owner));
+  $('ownerrows').innerHTML=`<h2 style="margin-top:20px">${esc(owner)} — ${d.items.length} records</h2>`+
+    table(['Item ID','Item','Unit','Current stock','Transfer in','Transfer out','Remarks'],
+    d.items.map(x=>row([esc(x.id),esc(x.name),esc(x.unit),x.qty??'VERIFY',x.transfer_in||0,x.transfer_out||0,esc(x.remarks)])));
+}
+async function reqRows(){
+  const d=await api('/api/requisitions');
+  $('reqrows').innerHTML=table(['Reference','Date','Employee','Item','Qty','Status','Action'],
+    d.reqs.map(r=>row([esc(r.ref),esc(r.date),esc(r.person),esc(r.name),r.qty,esc(r.status),
+    r.status==='Pending'&&['Owner','Manager'].includes(me.role)?`<button onclick="window.__approve('${r.id}')">Approve &amp; issue</button> <button class="danger" onclick="window.__reject('${r.id}')">Reject</button>`:'—'])));
+}
+async function histRows(){
+  const d=await api('/api/logs');
+  $('histrows').innerHTML=table(['Date','Action','Item','Quantity','Person','Note','By Admin'],
+    d.logs.map(l=>row([esc(l.date),esc(l.type),esc(l.name),l.qty,esc(l.person),esc(l.note),esc(l.by_admin)])));
+}
+async function adminRows(){
+  const d=await api('/api/admins');
+  $('adminrows').innerHTML=table(['Email','Name','Role','Active','Password set','Action'],
+    d.admins.map(a=>row([esc(a.email),esc(a.name),esc(a.role),a.active?'Yes':'No',a.hasPassword?'Yes':'No',
+    me.role==='Owner'&&a.email!==me.email?`<button class="secondary" onclick="window.__resetpw('${esc(a.email)}')">Reset password</button>`:'—'])));
+}
+function formData(e){ e.preventDefault(); const f=new FormData(e.target); const o={}; f.forEach((v,k)=>o[k]=v); return o; }
+window.__add=async e=>{ const o=formData(e); try{ await api('/api/items',{method:'POST',body:JSON.stringify({cat:o.cat,name:o.name,unit:o.unit,qty:Number(o.qty),min:Number(o.min)})}); showMsg('Item added'); render(); }catch(err){ showMsg(err.message,true); } return false; };
+window.__edit=async id=>{
+  const items=await getItems(); const x=items.find(i=>i.id===id); if(!x) return;
+  const name=prompt('Item name',x.name); if(!name||!name.trim()) return;
+  const m=prompt('Minimum stock',x.min_qty); if(m===null||!Number.isInteger(+m)||+m<0) return;
+  let qty; if(x.qty===null){ const q=prompt('Verify actual quantity'); if(q===null||q.trim()===''||!Number.isInteger(+q)||+q<0) return; qty=+q; }
+  try{ await api('/api/items/'+id,{method:'PUT',body:JSON.stringify({name:name.trim(),min:+m,...(qty!==undefined?{qty}:{})})}); showMsg('Item updated'); render(); }catch(err){ showMsg(err.message,true); }
+};
+window.__del=async id=>{ if(!confirm('Remove this item?')) return; try{ await api('/api/items/'+id,{method:'DELETE'}); showMsg('Item removed'); render(); }catch(err){ showMsg(err.message,true); } };
+window.__move=async e=>{ const o=formData(e); try{ await api('/api/transactions',{method:'POST',body:JSON.stringify({type:o.type,itemId:o.id,qty:Number(o.qty),person:o.person,note:o.note})}); showMsg('Transaction saved'); render(); }catch(err){ showMsg(err.message,true); } return false; };
+window.__transfer=async e=>{ const o=formData(e); try{ await api('/api/transfers',{method:'POST',body:JSON.stringify({fromId:o.fromId,to:o.to,qty:Number(o.qty),note:o.note})}); showMsg('Transfer completed'); render(); }catch(err){ showMsg(err.message,true); } return false; };
+window.__req=async e=>{ const o=formData(e); try{ const d=await api('/api/requisitions',{method:'POST',body:JSON.stringify({person:o.person,itemId:o.id,qty:Number(o.qty)})}); showMsg('Request submitted ('+d.ref+')'); render(); }catch(err){ showMsg(err.message,true); } return false; };
+window.__approve=async id=>{ try{ await api('/api/requisitions/'+id+'/approve',{method:'POST'}); showMsg('Approved and transferred'); render(); }catch(err){ showMsg(err.message,true); } };
+window.__reject=async id=>{ try{ await api('/api/requisitions/'+id+'/reject',{method:'POST'}); showMsg('Request rejected'); render(); }catch(err){ showMsg(err.message,true); } };
+window.__csv=async()=>{ const r=await fetch('/api/logs.csv',{headers:{Authorization:'Bearer '+token}}); const b=await r.blob(); const u=URL.createObjectURL(b); const a=document.createElement('a'); a.href=u; a.download='Travel_Z_transactions.csv'; a.click(); setTimeout(()=>URL.revokeObjectURL(u),1000); };
+window.__backup=async()=>{ try{ const d=await api('/api/backup'); const b=new Blob([JSON.stringify(d,null,2)],{type:'application/json'}); const u=URL.createObjectURL(b); const a=document.createElement('a'); a.href=u; a.download='Travel_Z_inventory.json'; a.click(); setTimeout(()=>URL.revokeObjectURL(u),1000); }catch(err){ showMsg(err.message,true); } };
+window.__chpass=async e=>{ const o=formData(e); try{ await api('/api/auth/change-password',{method:'POST',body:JSON.stringify({oldPassword:o.old,newPassword:o.nw})}); showMsg('Password changed'); }catch(err){ showMsg(err.message,true); } return false; };
+window.__addadmin=async e=>{ const o=formData(e); try{ await api('/api/admins',{method:'POST',body:JSON.stringify(o)}); showMsg('Admin added — new admin first login e Set password korbe'); render(); }catch(err){ showMsg(err.message,true); } return false; };
+window.__resetpw=async email=>{ if(!confirm('Reset password for '+email+'?')) return; try{ await api('/api/auth/reset-password',{method:'POST',body:JSON.stringify({email})}); showMsg('Password reset — admin abar Set password korbe'); render(); }catch(err){ showMsg(err.message,true); } };
+boot();
+</script></body></html>
